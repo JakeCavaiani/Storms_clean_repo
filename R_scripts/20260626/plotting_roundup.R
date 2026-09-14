@@ -192,7 +192,7 @@ ggsave("Figure 3. Time series of discharge (Q)_1.png",
 
 
 # Daily mean Q boxplot with letters for significant differences for each catchment and year of the study ####
-rm(list=ls(all=TRUE))
+# rm(list=ls(all=TRUE))
 
 library(pacman)
 p_load(tidyverse,
@@ -348,6 +348,16 @@ Q_daily <- Q_daily %>%
 Q_daily <- Q_daily %>% filter(!is.na(site.ID))
 Q_daily_new <- Q_daily %>% filter(!is.na(Q) & !is.nan(Q))
 
+Q_daily_new <- Q_daily_new |> 
+  mutate(specific_Q = case_when(site.ID == "FRCH" ~ Q/44,
+                                site.ID == "CARI" ~ Q/43,
+                                site.ID == "MOOS" ~ Q/111,
+                                site.ID == "POKE" ~ Q/62,
+                                site.ID == "STRT" ~ Q/125,
+                                site.ID == "VAUL" ~ Q/35))
+
+
+
 # 2. Per-year Kruskal-Wallis + Dunn's test, then compact letter display
 # Function to get CLD for one year's data
 get_cld_year <- function(df, yr) {
@@ -359,7 +369,7 @@ get_cld_year <- function(df, yr) {
   }
   
   dunn <- df %>%
-    dunn_test(Q ~ site.ID, p.adjust.method = "bonferroni")
+    dunn_test(specific_Q ~ site.ID, p.adjust.method = "bonferroni")
   
   pvals <- setNames(dunn$p.adj, paste(dunn$group1, dunn$group2, sep = "-"))
   letters <- multcompLetters(pvals)$Letters
@@ -380,15 +390,21 @@ desired_order <- c("POKE", "CARI", "STRT", "FRCH", "MOOS", "VAUL")
 
 y_pos <- Q_daily_new %>%
   group_by(year, site.ID) %>%
-  summarise(y_position = max(Q, na.rm = TRUE) * 2, .groups = "drop")
+  summarise(y_position = max(specific_Q, na.rm = TRUE) * 2, .groups = "drop")
 
 annotations <- cld_df %>%
   left_join(y_pos, by = c("year", "site.ID")) %>%
   mutate(x_position = match(site.ID, desired_order))
 
+annotations <- annotations |>
+  mutate(Label = trimws(Label)) |>
+  group_by(year) |>
+  filter(n_distinct(Label, na.rm = TRUE) > 1) |>
+  ungroup()
+
 # 4. Plot
 Q <- ggplot(Q_daily_new %>% filter(year %in% 2018:2022),
-            aes(x = site.ID, y = Q, pattern = Burn, fill = site.ID)) +
+            aes(x = site.ID, y = specific_Q, pattern = Burn, fill = site.ID)) +
   geom_boxplot(width = .25, outlier.colour = NA, alpha = 0.5) +
   geom_boxplot_pattern(position = position_dodge(preserve = "single"),
                        width = .5, color = "black",
@@ -409,7 +425,7 @@ Q <- ggplot(Q_daily_new %>% filter(year %in% 2018:2022),
   scale_fill_manual(values = c("#3288BD","#FF7F00","#A6761D","#6A3D9A","#66C2A5","#E7298A"),
                     guide = "none") +
   scale_y_continuous(trans = 'log10') +
-  xlab("") + ylab(expression("Discharge (L s"^-1*")")) +
+  xlab("") + ylab(expression("Specific Discharge (L s"^-1*"/ km"^2*")")) +
   facet_wrap(~year) +
   geom_text(data = annotations,
             aes(x = x_position, y = y_position, label = Label),
@@ -425,11 +441,12 @@ Q <- ggplot(Q_daily_new %>% filter(year %in% 2018:2022),
 
 Q
 
-ggsave("Supplemental Figure 1. Daily mean discharge.pdf",
+
+ggsave("Supplemental Figure 1. Daily mean specific discharge.pdf",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 12, height = 8, units = "in")
 
-ggsave("Supplemental Figure 1. Daily mean discharge.png",
+ggsave("Supplemental Figure 1. Daily mean specific discharge.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 12, height = 8, units = "in")
 
@@ -909,39 +926,39 @@ legend_plot <- ggplot(
   aes(Beta_index, Hyst_index)
 ) +
   geom_point(
-    aes(
-      colour = factor(site.ID),
-      shape = burn
-    ),
+    aes(colour = factor(site.ID), shape = burn),
     size = 3
   ) +
   scale_color_manual(
-    name = "Catchment",
-    values = c(
-      "#3288BD", "#FF7F00", "#A6761D",
-      "#6A3D9A", "#66C2A5", "#E7298A"
-    )
+    name   = "Catchment (PF extent)",
+    values = c(CARI = "#FF7F00", FRCH = "#6A3D9A", MOOS = "#66C2A5",
+               POKE = "#3288BD", STRT = "#A6761D", VAUL = "#E7298A"),
+    labels = c(CARI = "CARI (29%)", FRCH = "FRCH (33%)", MOOS = "MOOS (38%)",
+               POKE = "POKE (25%)", STRT = "STRT (30%)", VAUL = "VAUL (58%)"),
+    breaks = c("POKE", "CARI", "STRT", "FRCH", "MOOS", "VAUL")
   ) +
-  scale_shape_manual(
-    name = NULL,
-    values = c(16, 17)
-  ) +
+  scale_shape_manual(name = NULL, values = c(16, 17)) +
   guides(
-    colour = guide_legend(order = 1),
-    shape = guide_legend(order = 2)
+    colour = guide_legend(order = 1, nrow = 1,
+                          override.aes = list(size = 3)),
+    shape  = guide_legend(order = 2, nrow = 1,
+                          override.aes = list(size = 3))
   ) +
   theme_bw() +
   theme(
-    legend.position = "bottom",
+    legend.position  = "bottom",
     legend.direction = "horizontal",
-    legend.box = "horizontal",
-    legend.title = element_text(size = 13),
-    legend.text = element_text(size = 12),
+    legend.box       = "vertical",     # <- stack the two legends
+    legend.box.just  = "left",
+    legend.title     = element_text(size = 13),
+    legend.text      = element_text(size = 10),
+    legend.key.size  = unit(0.5, "cm"),
+    legend.spacing.y = unit(0.1, "cm"),
     panel.background = element_blank(),
-    panel.border = element_blank(),
-    axis.text = element_blank(),
-    axis.ticks = element_blank(),
-    axis.title = element_blank()
+    panel.border     = element_blank(),
+    axis.text        = element_blank(),
+    axis.ticks       = element_blank(),
+    axis.title       = element_blank()
   )
 
 library(cowplot)
@@ -961,7 +978,7 @@ final_figure <- ggarrange(
   main_figure,
   legend,
   ncol = 1,
-  heights = c(1, 0.08)
+  heights = c(1, 0.18)
 )
 
 final_figure
@@ -974,7 +991,240 @@ ggsave("Figure 4. Concentration-discharge relationships_1.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 9, height = 9)
 
-# Figure 5. Hysteresis index across all storms for fDOM (A), NO3– (B), SPC (C), and turbidity (D) ####
+
+# SUPPLEMENTAL TABLE S3 ####
+HI_ALL <- rbind(HI_FI_fDOM, HI_FI_NO3, HI_FI_SPC, HI_FI_turb)
+
+library(tidyverse)
+library(here)
+
+# ---- 1. Sign HI and summarize per site × year × constituent × storm --------
+# Each storm gets one HI value per response_var; treat 0 or NA as neither.
+hi_summary <- HI_ALL %>%
+  filter(!is.na(Hyst_index),
+         response_var %in% c("NO3", "fDOM", "SPC", "turb")) %>%
+  mutate(HI_sign = case_when(
+    Hyst_index >  0 ~ "pos",
+    Hyst_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(site.ID, year, response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(HI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(HI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+# ---- 2. Total storms per site × year (max across constituents) -------------
+# Use max n_storms across response_vars as the "storms (n)" column, since
+# storm counts can differ if some constituents were missing for that storm.
+storms_per_site_year <- hi_summary %>%
+  group_by(site.ID, year) %>%
+  summarise(storms_n = max(n_storms), .groups = "drop")
+
+# ---- 3. Pivot to one row per site × year, columns per constituent ----------
+wide <- hi_summary %>%
+  select(site.ID, year, response_var, pct_pos, pct_neg) %>%
+  pivot_wider(
+    names_from  = response_var,
+    values_from = c(pct_pos, pct_neg),
+    names_glue  = "{response_var}_{.value}"
+  ) %>%
+  # Reorder columns: NO3 pos/neg, fDOM pos/neg, SPC pos/neg, Turb pos/neg
+  select(site.ID, year,
+         NO3_pct_pos,  NO3_pct_neg,
+         fDOM_pct_pos, fDOM_pct_neg,
+         SPC_pct_pos,  SPC_pct_neg,
+         turb_pct_pos, turb_pct_neg)
+
+# ---- 4. Join storm counts and full catchment names -------------------------
+site_names <- tribble(
+  ~site.ID, ~Catchment,
+  "FRCH",   "French",
+  "MOOS",   "Moose",
+  "POKE",   "Poker",
+  "VAUL",   "Vault",
+  "STRT",   "Stuart",
+  "CARI",   "Caribou"
+)
+
+final_table <- wide %>%
+  left_join(storms_per_site_year, by = c("site.ID", "year")) %>%
+  left_join(site_names,           by = "site.ID") %>%
+  arrange(year, factor(site.ID, levels = c("FRCH","MOOS","POKE","VAUL","STRT","CARI"))) %>%
+  select(year, Catchment, storms_n, everything(), -site.ID)
+
+write_csv(final_table, "~/GitHub/Storms_clean_repo/Output_from_analysis/20260626_plotting_roundup/Table_S3.csv")
+
+# ---- Site-level totals across all years ------------------------------------
+site_totals <- HI_ALL %>%
+  filter(!is.na(Hyst_index),
+         response_var %in% c("NO3", "SPC", "fDOM", "turb")) %>%   # adjust names
+  mutate(HI_sign = case_when(
+    Hyst_index >  0 ~ "pos",
+    Hyst_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(site.ID, response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(HI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(HI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+response_totals_HI <- HI_ALL %>%
+  filter(!is.na(Hyst_index),
+         response_var %in% c("NO3", "SPC", "fDOM", "turb")) %>%   # adjust names
+  mutate(HI_sign = case_when(
+    Hyst_index >  0 ~ "pos",
+    Hyst_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(HI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(HI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+print(site_totals, n = Inf)
+
+# ---- Optional: wide format with one row per site ---------------------------
+site_totals_wide <- site_totals %>%
+  select(site.ID, response_var, n_storms, n_pos, n_neg, pct_pos, pct_neg) %>%
+  pivot_wider(
+    names_from  = response_var,
+    values_from = c(n_storms, n_pos, n_neg, pct_pos, pct_neg),
+    names_glue  = "{response_var}_{.value}"
+  )
+
+
+# SUPPLEMENTAL TABLE S4 ####
+BETA_ALL <- rbind(HI_FI_fDOM, HI_FI_NO3, HI_FI_SPC, HI_FI_turb)
+
+library(tidyverse)
+library(here)
+
+# ---- 1. Sign HI and summarize per site × year × constituent × storm --------
+# Each storm gets one HI value per response_var; treat 0 or NA as neither.
+beta_summary <- BETA_ALL %>%
+  filter(!is.na(Flush_index),
+         response_var %in% c("NO3", "fDOM", "SPC", "turb")) %>%
+  mutate(FI_sign = case_when(
+    Flush_index >  0 ~ "pos",
+    Flush_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(site.ID, year, response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(FI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(FI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+# ---- 2. Total storms per site × year (max across constituents) -------------
+# Use max n_storms across response_vars as the "storms (n)" column, since
+# storm counts can differ if some constituents were missing for that storm.
+storms_per_site_year <- beta_summary %>%
+  group_by(site.ID, year) %>%
+  summarise(storms_n = max(n_storms), .groups = "drop")
+
+# ---- 3. Pivot to one row per site × year, columns per constituent ----------
+wide <- beta_summary %>%
+  select(site.ID, year, response_var, pct_pos, pct_neg) %>%
+  pivot_wider(
+    names_from  = response_var,
+    values_from = c(pct_pos, pct_neg),
+    names_glue  = "{response_var}_{.value}"
+  ) %>%
+  # Reorder columns: NO3 pos/neg, fDOM pos/neg, SPC pos/neg, Turb pos/neg
+  select(site.ID, year,
+         NO3_pct_pos,  NO3_pct_neg,
+         fDOM_pct_pos, fDOM_pct_neg,
+         SPC_pct_pos,  SPC_pct_neg,
+         turb_pct_pos, turb_pct_neg)
+
+# ---- 4. Join storm counts and full catchment names -------------------------
+site_names <- tribble(
+  ~site.ID, ~Catchment,
+  "FRCH",   "French",
+  "MOOS",   "Moose",
+  "POKE",   "Poker",
+  "VAUL",   "Vault",
+  "STRT",   "Stuart",
+  "CARI",   "Caribou"
+)
+
+final_table <- wide %>%
+  left_join(storms_per_site_year, by = c("site.ID", "year")) %>%
+  left_join(site_names,           by = "site.ID") %>%
+  arrange(year, factor(site.ID, levels = c("FRCH","MOOS","POKE","VAUL","STRT","CARI"))) %>%
+  select(year, Catchment, storms_n, everything(), -site.ID)
+
+write_csv(final_table, "~/GitHub/Storms_clean_repo/Output_from_analysis/20260626_plotting_roundup/Table_S4.csv")
+
+# ---- Site-level totals across all years ------------------------------------
+site_totals <- BETA_ALL %>%
+  filter(!is.na(Flush_index),
+         response_var %in% c("NO3", "SPC", "fDOM", "turb")) %>%   # adjust names
+  mutate(FI_sign = case_when(
+    Flush_index >  0 ~ "pos",
+    Flush_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(site.ID, response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(FI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(FI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+response_totals_BETA <- BETA_ALL %>%
+  filter(!is.na(Flush_index),
+         response_var %in% c("NO3", "SPC", "fDOM", "turb")) %>%   # adjust names
+  mutate(FI_sign = case_when(
+    Flush_index >  0 ~ "pos",
+    Flush_index <  0 ~ "neg",
+    TRUE            ~ NA_character_
+  )) %>%
+  group_by(response_var) %>%
+  summarise(
+    n_storms = n(),
+    n_pos    = sum(FI_sign == "pos", na.rm = TRUE),
+    n_neg    = sum(FI_sign == "neg", na.rm = TRUE),
+    pct_pos  = round(100 * n_pos / n_storms, 1),
+    pct_neg  = round(100 * n_neg / n_storms, 1),
+    .groups  = "drop"
+  )
+
+print(site_totals, n = Inf)
+
+# ---- Optional: wide format with one row per site ---------------------------
+site_totals_wide <- site_totals %>%
+  select(site.ID, response_var, n_storms, n_pos, n_neg, pct_pos, pct_neg) %>%
+  pivot_wider(
+    names_from  = response_var,
+    values_from = c(n_storms, n_pos, n_neg, pct_pos, pct_neg),
+    names_glue  = "{response_var}_{.value}"
+  )
+
+
+# SUPPLEMENTAL FIGURE 6. Hysteresis index across all storms for fDOM (A), NO3– (B), SPC (C), and turbidity (D) ####
 rm(list=ls(all=TRUE))
 
 library(dplyr)
@@ -1149,9 +1399,9 @@ HI_box <- ggplot(AMC_trimmed, aes(x = site.ID, y = meanHI,
   ylab("Mean HI") +
   theme_bw() +
   facet_wrap(~response_var) +
-  geom_text(data = annotations,
-            aes(x = x_position, y = y_position, label = Label),
-            inherit.aes = FALSE, size = 6) +
+  # geom_text(data = annotations,
+  #           aes(x = x_position, y = y_position, label = Label),
+  #           inherit.aes = FALSE, size = 6) +
   guides(fill = "none",
          pattern = guide_legend(override.aes = list(fill = "white"))) +
   theme_classic() +
@@ -1167,7 +1417,7 @@ ggsave("Figure 5. Boxplots of the hysteresis index.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 6, height = 6)
 
-# Figure 6. Slope of the concentration-discharge relationship on the rising limb of each storm (β), across all storms ####
+# SUPPLEMENTAL FIGURE 7. Slope of the concentration-discharge relationship on the rising limb of each storm (β), across all storms ####
 rm(list=ls(all=TRUE))
 
 library(dplyr)
@@ -1243,6 +1493,19 @@ AMC <- AMC %>%
                    sdHI = sd(Hyst_index, na.rm = TRUE),
                    sdBETA = sd(Beta_index, na.rm = TRUE))
 
+# AMC <- AMC %>% 
+#   group_by(site.ID, response_var, year) %>% 
+#   dplyr::summarise(
+#     # Median calculations
+#     medianHI   = median(Hyst_index, na.rm = TRUE),
+#     medianBETA = median(Beta_index, na.rm = TRUE),
+#     
+#     # Robust spread calculations (IQR instead of SD)
+#     iqrHI      = IQR(Hyst_index, na.rm = TRUE),
+#     iqrBETA    = IQR(Beta_index, na.rm = TRUE)
+#   )
+
+
 AMC <- AMC %>% 
   mutate(PF = case_when(site.ID == "STRT" | site.ID == "VAUL" ~ "High", TRUE ~ "Moderate")) %>% 
   mutate(Burn = case_when(site.ID == "CARI" | site.ID == "VAUL" ~ "Unburned", TRUE ~ "Burned"))
@@ -1309,6 +1572,12 @@ AMC$response_var <- factor(AMC$response_var, levels = lvls, labels = labs)
 annotations$response_var <- factor(annotations$response_var,
                                    levels = lvls, labels = labs)
 
+annotations <- annotations |>
+  mutate(Label = trimws(Label)) |>
+  group_by(response_var) |>
+  filter(n_distinct(Label, na.rm = TRUE) > 1) |>
+  ungroup()
+
 spc_labels <- data.frame(
   response_var = factor("SPC", levels = levels(AMC$response_var)),
   x    = 0.6,           # near left edge
@@ -1355,6 +1624,28 @@ BETA_box <- ggplot(AMC, aes(x = site.ID, y = meanBETA,
 
 BETA_box
 
+library(dplyr)
+
+# ---- Filter to fDOM and fit ------------------------------------------------
+AMC_fDOM <- AMC %>% filter(response_var == "fDOM")
+
+beta_aov_fDOM <- aov(meanBETA ~ site.ID, data = AMC_fDOM)
+
+# ---- Report ----------------------------------------------------------------
+summary(beta_aov_fDOM)
+
+# Tidy extraction of F, df, p
+tab <- summary(beta_aov_fDOM)[[1]]
+tibble(
+  response_var = "fDOM",
+  F_value = round(tab$`F value`[1], 2),
+  df_num  = tab$Df[1],
+  df_den  = tab$Df[2],
+  p_value = signif(tab$`Pr(>F)`[1], 2),
+  n       = nrow(AMC_fDOM)
+)
+
+
 ggsave("Figure 6. Slope of the concentration-discharge.pdf",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 6, height = 6)
@@ -1362,6 +1653,10 @@ ggsave("Figure 6. Slope of the concentration-discharge.pdf",
 ggsave("Figure 6. Slope of the concentration-discharge.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 6, height = 6)
+
+
+# FIGURE 8, S9:S11 Coeficient plots ####
+# SEE 20260912_antecedent_conditions_model_plotting.R script
 
 
 ### SUPPLEMENTAL FIGURE 2-5: Daily Mean NO3, fDOM, SPC, Turb #### ####
@@ -1853,7 +2148,7 @@ ggsave("Supplemental Figure 5. Daily mean turbidity.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 12, height = 8, units = "in")
 
-### SUPPLEMENTAL FIGURE 6: Annual standard deviation of HI #### 
+### SUPPLEMENTAL FIGURE 8: Annual standard deviation of HI #### 
 rm(list=ls(all=TRUE))
 
 library(dplyr)
@@ -1992,10 +2287,16 @@ AMC_trimmed$response_var <- factor(AMC_trimmed$response_var, levels = lvls, labe
 annotations$response_var <- factor(annotations$response_var,
                                    levels = lvls, labels = labs)
 
+annotations <- annotations |>
+  mutate(Label = trimws(Label)) |>
+  group_by(response_var) |>
+  filter(n_distinct(Label, na.rm = TRUE) > 1) |>
+  ungroup()
+
 spc_labels <- data.frame(
   response_var = factor("SPC", levels = levels(AMC_trimmed$response_var)),
   x    = 0.6,           # near left edge
-  y    = c(0.6, -0.1),
+  y    = c(0.4, -0.1),
   lab  = c("Clockwise", "Counterclockwise")
 )
 
@@ -2038,6 +2339,26 @@ HI_box <- ggplot(AMC_trimmed, aes(x = site.ID, y = sdHI,
 
 HI_box
 
+# ---- Filter to fDOM and fit ------------------------------------------------
+AMC_fDOM <- AMC_trimmed %>% filter(response_var == "fDOM")
+
+sd_HI_aov_fDOM <- aov(sdHI ~ site.ID, data = AMC_fDOM)
+
+# ---- Report ----------------------------------------------------------------
+summary(sd_HI_aov_fDOM)
+
+# Tidy extraction of F, df, p
+tab <- summary(sd_HI_aov_fDOM)[[1]]
+tibble(
+  response_var = "fDOM",
+  F_value = round(tab$`F value`[1], 2),
+  df_num  = tab$Df[1],
+  df_den  = tab$Df[2],
+  p_value = signif(tab$`Pr(>F)`[1], 2),
+  n       = nrow(AMC_fDOM)
+)
+
+
 ggsave("Supplemental Figure 6. Annual standard deviation of HI.pdf",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 6, height = 6)
@@ -2046,7 +2367,7 @@ ggsave("Supplemental Figure 6. Annual standard deviation of HI.png",
        path = here("Output_from_analysis", "20260626_plotting_roundup"),
        width = 6, height = 6)
 
-### SUPPLEMENTAL FIGURE 7: Annual standard deviation of BETA #### 
+### SUPPLEMENTAL FIGURE 9: Annual standard deviation of BETA #### 
 rm(list=ls(all=TRUE))
 
 library(dplyr)
@@ -2185,6 +2506,11 @@ AMC_trimmed$response_var <- factor(AMC_trimmed$response_var, levels = lvls, labe
 annotations$response_var <- factor(annotations$response_var,
                                    levels = lvls, labels = labs)
 
+annotations <- annotations |>
+  mutate(Label = trimws(Label)) |>
+  group_by(response_var) |>
+  filter(n_distinct(Label, na.rm = TRUE) > 1) |>
+  ungroup()
 # spc_labels <- data.frame(
 #   response_var = factor("SPC", levels = levels(AMC_trimmed$response_var)),
 #   x    = 0.6,           # near left edge
@@ -2240,7 +2566,7 @@ ggsave("Supplemental Figure 7. Annual standard deviation of BETA.png",
        width = 6, height = 6)
 
 
-### SUPPLEMENTAL FIGURE 8: Spearman correlation coefficients between catchment attributes across all catchments #### 
+### SUPPLEMENTAL FIGURE 9: Spearman correlation coefficients between catchment attributes across all catchments #### 
 rm(list=ls(all=TRUE))
 
 library(tidyverse)
@@ -2352,9 +2678,8 @@ library(ggplot2)
 library(cowplot)
 library(grid)
 
-# -----------------------------
+
 # Custom colored point function
-# -----------------------------
 
 colored_points <- function(data, mapping, ...) {
   
@@ -2386,11 +2711,7 @@ colored_points <- function(data, mapping, ...) {
     )
 }
 
-
-# -----------------------------
 # Correlation matrix
-# -----------------------------
-
 corr_plot <- ggpairs(
   corr_df,
   columns = 1:7,
@@ -2415,11 +2736,7 @@ corr_plot <- ggpairs(
   )
 )
 
-
-# -----------------------------
 # Create separate legend
-# -----------------------------
-
 legend_plot <- ggplot(
   corr_df,
   aes(x = Slope, y = `% burned`, color = site)
@@ -2445,18 +2762,10 @@ legend_plot <- ggplot(
 
 legend <- get_legend(legend_plot)
 
-
-# -----------------------------
 # Convert ggpairs to grob
-# -----------------------------
-
 corr_grob <- ggmatrix_gtable(corr_plot)
 
-
-# -----------------------------
 # Combine matrix + legend
-# -----------------------------
-
 final_corr_plot <- ggdraw() +
   draw_grob(
     corr_grob,
