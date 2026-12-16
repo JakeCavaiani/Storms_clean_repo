@@ -31,7 +31,7 @@ p_load(tidyverse,
        here)
 
 
-### SUPPLEMENTAL FIGURE 1: Time series of chem and Q ####
+### SUPPLEMENTAL FIGURE 1/FIGURE 3: Time series of chem and Q ####
 # Read in daily chemistry data for DOD sites  
 years <- c(2015, 2018, 2019, 2020, 2021, 2022)
 
@@ -178,7 +178,7 @@ mean_daily_fig_data_long %>%
   facet_grid(response_var~year, scales = "free", labeller = labeller(response_var = label_parsed)) +
   theme_classic() +
   theme(strip.text = element_text(size = 14),
-        axis.text.x = element_text(size = 13, angle = -45, hjust = 1),
+        axis.text.x = element_text(size = 20, angle = -90, hjust = 1),
         axis.title.x = element_text(size = 20),
         axis.text.y = element_text(size = 20))
 
@@ -585,7 +585,7 @@ HI_BETA_NO3.p =
     text = element_text(size = 15),
     legend.position = "none",
     aspect.ratio = 1,
-    plot.margin = margin(2, 2, 2, 2),
+    plot.margin = margin(2, 2, 2, 2)
     plot.title = element_text(
       margin = margin(t = 5, b = 5))) +
   labs(
@@ -772,7 +772,7 @@ HI_BETA_SPC.p =
     text = element_text(size = 15),
     legend.position = "none",
     aspect.ratio = 1,
-    plot.margin = margin(2, 2, 2, 2),
+    plot.margin = margin(2, 2, 2, 2)
     plot.title = element_text(
       margin = margin(t = 5, b = 5))
   )
@@ -904,7 +904,7 @@ HI_BETA_turb.p =
     text = element_text(size = 15),
     legend.position = "none",
     aspect.ratio = 1,
-    plot.margin = margin(2, 2, 2, 2),
+    plot.margin = margin(2, 2, 2, 2)
     plot.title = element_text(
       margin = margin(t = 5, b = 5))
   )
@@ -965,20 +965,24 @@ library(cowplot)
 
 legend <- get_legend(legend_plot)
 
-main_figure <- ggarrange(
+main_figure <- plot_grid(
   b, a,
   c, d,
   labels = c("A)", "B)", "C)", "D)"),
   ncol = 2,
   nrow = 2,
-  align = "hv"
+  align = "none",
+  axis = "none",
+  label_size = 14,
+  hjust = -0.5,
+  vjust = 1.5
 )
 
-final_figure <- ggarrange(
+final_figure <- plot_grid(
   main_figure,
   legend,
   ncol = 1,
-  heights = c(1, 0.18)
+  rel_heights = c(1, 0.12)
 )
 
 final_figure
@@ -2793,4 +2797,74 @@ ggsave("Supplemental Figure 8. Spearman correlation catchment.png",
        width = 9, height = 9)
 
 
+
+### Output final storm metrics data frame for metadata submission - 12/16/2026 ####
+rm(list=ls(all=TRUE))
+
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(ggplot2)
+library(rstatix)
+library(multcompView)
+
+AMC <- read.csv(here("Output_from_analysis", "07_Combine_HI_BETA_FI", "antecedent_HI_FI_AllYears.csv"))
+
+AMC <- AMC[c("Hyst_index","HI_ymin", "HI_ymax", "site.ID", "storm.ID", "month.x", "day.x",
+             "response_var", "Flush_index","FI_ymin", "FI_ymax", "year", 
+             "Parameter", "Beta_index", "SE", "CI", "Beta_ymin", "Beta_ymax", "t", 
+             "df", "p", "precip", "temp", "precip.week", "precip.month", 
+             "ThreeMonth", "temp.week", "TOTAL.TIME", "Intensity", "doy", "burn", "pf", 
+             "date", "TimeSinceChena")] # selecting the columns that I want
+
+colNames <- c("Hyst_index", "HI_ymin", "HI_ymax", "site.ID", "storm.ID", "month", 
+              "day", "response_var", "Flush_index", "FI_ymin", "FI_ymax", "year", 
+              "Parameter", "Beta_index", "SE", "CI", "Beta_ymin", "Beta_ymax", "t", 
+              "df", "p", "StormPrecip", "StormTemp", "PrecipWeek", "PrecipMonth", 
+              "ThreeMonth", "TempWeek", "Duration", "Intensity", "doy", "burn", "PF", 
+              "date", "TimeSinceChena")
+
+names(AMC)<- colNames # renaming columns
+
+AMC <- AMC |> 
+  mutate(date = mdy(date))
+
+# Trim to common window
+date_ranges <- tibble(
+  year = c(2015, 2018, 2019, 2020, 2021, 2022),
+  start_date = as.Date(c(
+    "2015-06-26",
+    "2018-06-27",
+    "2019-06-16",
+    "2020-06-17",
+    "2021-06-12",
+    "2022-06-13"
+  )),
+  end_date = as.Date(c(
+    "2015-10-11",
+    "2018-10-12",
+    "2019-10-01",
+    "2020-09-30",
+    "2021-09-27",
+    "2022-09-28"
+  ))
+)
+
+AMC_trimmed <- AMC %>%
+  left_join(date_ranges, by = "year") %>%
+  filter(date >= start_date,
+         date <= end_date) %>%
+  select(-start_date, -end_date)
+
+AMC_trimmed <- AMC_trimmed %>% 
+  mutate(across(c(burn),
+                ~ifelse(site.ID == "CARI" | site.ID == "FRCH" | site.ID == "VAUL", "unburned", "burned")))
+
+
+
+AMC_trimmed <- AMC_trimmed %>% 
+  mutate(across(c(PF),
+                ~ifelse(site.ID == "VAUL" | site.ID == "STRT", "High", "Moderate")))
+
+write_csv(AMC_trimmed, "~/GitHub/Storms_clean_repo/Output_from_analysis/20260626_plotting_roundup/antecedent_HI_FI_AllYears_repo.csv")
 

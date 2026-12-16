@@ -784,25 +784,52 @@ climate.sum$MONTH <- factor(climate.sum$MONTH,                 # Relevel group f
 
 cbPalette <- c("#CC79A7", "#E69F00", "#D55E00", "#009E73", "#F0E442", "#0072B2", "#56B4E9")
 
+
+# Years included in the study
+study_years <- data.frame(
+  year = c(2015, 2018:2022),
+  precip = -max(climate.sum$precip, na.rm = TRUE) * 0.025
+)
+
 climate <- ggplot(climate.sum, aes(x = year, y = precip, fill = MONTH)) + 
-  geom_bar(position="stack", stat="identity", color = "black") +
+  geom_bar(position = "stack", stat = "identity", color = "black") +
+  
+  # Black dots marking study years
+  geom_point(
+    data = study_years,
+    aes(x = year, y = precip),
+    inherit.aes = FALSE,
+    color = "black",
+    size = 3
+  ) +
+  
   xlab("Year") +
   ylab("Precipitation (mm)") +
   theme_classic() +
-  theme(legend.title = element_blank(),
-        legend.position = "top",
-        legend.direction = "horizontal",
-        legend.key.size = unit(0.5, 'cm')) +
-  scale_fill_manual(values=cbPalette) +
-  scale_x_continuous(breaks = unique(climate.sum$year), 
-                     labels = function(x) { 
-                       ifelse(x %% 5 == 0, x, "")  
-                     }) + # Add this line to customize labeling
-  theme(axis.text.x=element_text(size=20), 
-        axis.text.y = element_text(size = 20),
-        axis.title.x = element_text(size = 20),
-        axis.title.y = element_text(size = 20),
-        legend.text = element_text(size = 18))
+  theme(
+    legend.title = element_blank(),
+    legend.position = "top",
+    legend.direction = "horizontal",
+    legend.key.size = unit(0.5, "cm")
+  ) +
+  scale_fill_manual(values = cbPalette) +
+  scale_x_continuous(
+    breaks = unique(climate.sum$year),
+    labels = function(x) ifelse(x %% 5 == 0, x, "")
+  ) +
+  theme(
+    axis.text.x = element_text(size = 20),
+    axis.text.y = element_text(size = 20),
+    axis.title.x = element_text(size = 20),
+    axis.title.y = element_text(size = 20),
+    legend.text = element_text(size = 18)
+  ) +
+  coord_cartesian(ylim = c(
+    -max(climate.sum$precip, na.rm = TRUE) * 0.06,
+    NA
+  ))
+
+climate
 
 ggsave(climate, path = here("plots", "Publication"),
        file = paste0("climate_figure_", Sys.Date(), ".jpg"),
